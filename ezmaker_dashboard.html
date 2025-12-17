@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ezmaker 센서 데이터 대시보드</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary-color: #4A90E2;
+            --secondary-color: #f5f6fa;
+            --text-color: #2c3e50;
+            --border-color: #dcdde1;
+            --danger-color: #e74c3c;
+            --success-color: #2ecc71;
+        }
+
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: var(--secondary-color);
+            color: var(--text-color);
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+            border-bottom: 2px solid var(--secondary-color);
+            padding-bottom: 15px;
+        }
+
+        h1 { margin: 0; color: var(--primary-color); }
+        p { color: #7f8c8d; margin-top: 5px; }
+
+        /* 컨트롤 패널 스타일 */
+        .control-panel {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-bottom: 25px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-weight: 600;
+        }
+
+        button:disabled {
+            background-color: #bdc3c7;
+            cursor: not-allowed;
+            opacity: 0.7;
+        }
+
+        .btn-connect { background-color: var(--primary-color); color: white; }
+        .btn-connect:hover:not(:disabled) { background-color: #357abd; }
+
+        .btn-disconnect { background-color: var(--danger-color); color: white; }
+        .btn-disconnect:hover:not(:disabled) { background-color: #c0392b; }
+
+        .btn-start { background-color: var(--success-color); color: white; }
+        .btn-start:hover:not(:disabled) { background-color: #27ae60; }
+
+        .btn-pause { background-color: #f39c12; color: white; }
+        .btn-pause:hover:not(:disabled) { background-color: #d35400; }
+
+        /* 레이아웃: 차트와 테이블 */
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 768px) {
+            .dashboard-grid { grid-template-columns: 1fr; }
+        }
+
+        .card {
+            background: white;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 15px;
+        }
+
+        h3 { margin-top: 0; border-left: 4px solid var(--primary-color); padding-left: 10px; }
+
+        /* 테이블 스타일 */
+        .table-container {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+
+        th, td {
+            padding: 10px;
+            text-align: center;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        th {
+            background-color: #f8f9fa;
+            position: sticky;
+            top: 0;
+        }
+
+        /* 상태 표시줄 */
+        .status-bar {
+            margin-top: 10px;
+            text-align: center;
+            font-size: 0.9em;
+            color: #7f8c8d;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>Ezmaker 데이터 모니터링</h1>
+        <p>Web Serial API (Baud Rate: 115200)</p>
+    </header>
+
+    <div class="control-panel">
+        <button id="btnConnect" class="btn-connect">🔌 장치 연결</button>
+        <button id="btnStart" class="btn-start" disabled>▶ 수집 시작</button>
+        <button id="btnPause" class="btn-pause" disabled>⏸ 일시 정지</button>
+        <button id="btnDisconnect" class="btn-disconnect" disabled>❌ 연결 해제</button>
+    </div>
+
+    <div class="dashboard-grid">
+        <div class="card">
+            <h3>실시간 센서 그래프</h3>
+            <canvas id="sensorChart"></canvas>
+        </div>
+
+        <div class="card">
+            <h3>데이터 로그 (최신순)</h3>
+            <div class="table-container">
+                <table id="dataTable">
+                    <thead>
+                        <tr id="tableHeader">
+                            <th>Time</th>
+                            <th>Data</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="status-bar" id="statusBar">상태: 장치 연결 대기 중...</div>
+</div>
+
+<script>
+    // --- 변수 설정 ---
+    let port;
+    let reader;
+    let inputDone;
+    let outputStream;
+    let streamClosed;
+    let isReading = false;
+    let isPaused = false;
+    let chart;
+    let sensorCount = 0; // 센서 개수 자동 감지용
+
+    // --- DOM 요소 ---
+    const btnConnect = document.getElementById('btnConnect');
+    const btnDisconnect = document.getElementById('btnDisconnect');
+    const btnStart = document.getElementById('btnStart');
+    const btnPause = document.getElementById('btnPause');
+    const statusBar = document.getElementById('statusBar');
+    const tableBody = document.querySelector('#dataTable tbody');
+    const tableHeaderRow = document.getElementById('tableHeader');
+
+    // --- Chart.js 초기화 ---
+    const ctx = document.getElementById('sensorChart').getContext('2d');
+    const initialData = {
+        labels: [],
+        datasets: []
+    };
+    
+    chart = new Chart(ctx, {
+        type: 'line',
+        data: initialData,
+        options: {
+            responsive: true,
+            animation: false, // 실시간 성능을 위해 애니메이션 끔
+            interaction: { mode: 'index', intersect: false },
+            scales: {
+                x: { title: { display: true, text: 'Time (Sample)' } },
+                y: { title: { display: true, text: 'Value' }, beginAtZero: true }
+            }
+        }
+    });
+
+    // --- 유틸리티: 라인 단위로 읽기 위한 클래스 ---
+    class LineBreakTransformer {
+        constructor() {
+            this.container = '';
+        }
+
+        transform(chunk, controller) {
+            this.container += chunk;
+            const lines = this.container.split('\n'); // 줄바꿈 기준으로 분리
+            this.container = lines.pop(); // 마지막 불완전한 조각은 남겨둠
+            lines.forEach(line => controller.enqueue(line));
+        }
+
+        flush(controller) {
+            if (this.container) {
+                controller.enqueue(this.container);
+            }
+        }
+    }
+
+    // --- 버튼 이벤트 리스너 ---
+    btnConnect.addEventListener('click', connectSerial);
+    btnDisconnect.addEventListener('click', disconnectSerial);
+    btnStart.addEventListener('click', startReading);
+    btnPause.addEventListener('click', togglePause);
+
+    // --- 1. 장치 연결 ---
+    async function connectSerial() {
+        if (!navigator.serial) {
+            alert('이 브라우저는 Web Serial API를 지원하지 않습니다. Chrome 또는 Edge를 사용해주세요.');
+            return;
+        }
+
+        try {
+            port = await navigator.serial.requestPort();
+            await port.open({ baudRate: 115200 }); // 요청된 통신 속도
+
+            updateStatus('장치가 연결되었습니다. [수집 시작]을 눌러주세요.');
+            btnConnect.disabled = true;
+            btnDisconnect.disabled = false;
+            btnStart.disabled = false;
+        } catch (error) {
+            console.error('Connection error:', error);
+            updateStatus('연결 실패: ' + error.message);
+        }
+    }
+
+    // --- 2. 연결 해제 ---
+    async function disconnectSerial() {
+        if (reader) {
+            await reader.cancel();
+            await inputDone.catch(() => {});
+            reader = null;
+            inputDone = null;
+        }
+        if (port) {
+            await port.close();
+            port = null;
+        }
+        
+        isReading = false;
+        updateStatus('연결이 해제되었습니다.');
+        resetUI();
+    }
+
+    // --- 3. 데이터 수집 시작 ---
+    async function startReading() {
+        if (!port || isReading) return;
+
+        isReading = true;
+        btnStart.disabled = true;
+        btnPause.disabled = false;
+        btnPause.textContent = '⏸ 일시 정지';
+        updateStatus('데이터 수신 중...');
+
+        const textDecoder = new TextDecoderStream();
+        inputDone = port.readable.pipeTo(textDecoder.writable);
+        const inputStream = textDecoder.readable.pipeThrough(new TransformStream(new LineBreakTransformer()));
+        
+        reader = inputStream.getReader();
+
+        try {
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) {
+                    break;
+                }
+                if (value) {
+                    handleData(value);
+                }
+            }
+        } catch (error) {
+            console.error('Read error:', error);
+            updateStatus('읽기 오류 발생: ' + error.message);
+        } finally {
+            reader.releaseLock();
+        }
+    }
+
+    // --- 4. 일시 정지/재개 ---
+    function togglePause() {
+        isPaused = !isPaused;
+        if (isPaused) {
+            btnPause.textContent = '▶ 재개';
+            updateStatus('화면 갱신이 일시 정지되었습니다.');
+        } else {
+            btnPause.textContent = '⏸ 일시 정지';
+            updateStatus('데이터 수신 중...');
+        }
+    }
+
+    // --- 데이터 처리 로직 ---
+    function handleData(line) {
+        if (isPaused) return;
+
+        // 공백 제거 및 파싱 (콤마 또는 공백 기준)
+        const cleanLine = line.trim();
+        if (cleanLine === '') return;
+
+        // 숫자 데이터 추출 (예: "10, 20" -> [10, 20])
+        const values = cleanLine.split(/[,\s]+/).map(Number).filter(n => !isNaN(n));
+
+        if (values.length === 0) return;
+
+        // 최초 1회: 센서 개수에 맞춰 차트 데이터셋/테이블 헤더 생성
+        if (sensorCount === 0 || sensorCount !== values.length) {
+            initSensorConfig(values.length);
+        }
+
+        const timestamp = new Date().toLocaleTimeString();
+
+        // 1. 차트 업데이트
+        addDataToChart(timestamp, values);
+
+        // 2. 테이블 업데이트
+        addRowToTable(timestamp, values);
+    }
+
+    function initSensorConfig(count) {
+        sensorCount = count;
+        
+        // 차트 데이터셋 초기화
+        chart.data.datasets = [];
+        const colors = ['#4A90E2', '#e74c3c', '#2ecc71', '#f39c12', '#9b59b6']; // 색상 프리셋
+        
+        for (let i = 0; i < count; i++) {
+            chart.data.datasets.push({
+                label: `센서 ${i + 1}`,
+                borderColor: colors[i % colors.length],
+                backgroundColor: colors[i % colors.length],
+                borderWidth: 2,
+                tension: 0.1,
+                pointRadius: 0, // 포인트 숨김 (성능 최적화)
+                data: []
+            });
+        }
+        
+        // 테이블 헤더 초기화
+        let headerHtml = '<th>시간</th>';
+        for (let i = 0; i < count; i++) {
+            headerHtml += `<th>센서 ${i + 1}</th>`;
+        }
+        tableHeaderRow.innerHTML = headerHtml;
+    }
+
+    function addDataToChart(label, values) {
+        // 라벨 추가 (X축)
+        chart.data.labels.push(label);
+        
+        // 데이터 추가 (Y축)
+        values.forEach((val, index) => {
+            if (chart.data.datasets[index]) {
+                chart.data.datasets[index].data.push(val);
+            }
+        });
+
+        // 데이터 개수 제한 (최근 50개만 유지)
+        if (chart.data.labels.length > 50) {
+            chart.data.labels.shift();
+            chart.data.datasets.forEach((dataset) => {
+                dataset.data.shift();
+            });
+        }
+        chart.update();
+    }
+
+    function addRowToTable(time, values) {
+        const row = document.createElement('tr');
+        
+        // 시간 셀
+        const timeCell = document.createElement('td');
+        timeCell.textContent = time;
+        row.appendChild(timeCell);
+
+        // 값 셀들
+        values.forEach(val => {
+            const cell = document.createElement('td');
+            cell.textContent = val;
+            row.appendChild(cell);
+        });
+
+        // 최상단에 추가
+        tableBody.prepend(row);
+
+        // 행 개수 제한 (최근 20개만 유지)
+        if (tableBody.children.length > 20) {
+            tableBody.removeChild(tableBody.lastChild);
+        }
+    }
+
+    function updateStatus(msg) {
+        statusBar.textContent = '상태: ' + msg;
+    }
+
+    function resetUI() {
+        btnConnect.disabled = false;
+        btnDisconnect.disabled = true;
+        btnStart.disabled = true;
+        btnPause.disabled = true;
+        btnPause.textContent = '⏸ 일시 정지';
+        chart.data.labels = [];
+        chart.data.datasets = [];
+        chart.update();
+        tableBody.innerHTML = '';
+        sensorCount = 0;
+    }
+</script>
+
+</body>
+</html>

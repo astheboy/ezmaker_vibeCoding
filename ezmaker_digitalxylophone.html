@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>즐거운 음악 교실 - 디지털 악기</title>
+    <style>
+        /* 기본 스타일 설정 */
+        body {
+            font-family: 'Jua', 'Gamja Flower', sans-serif; /* 귀여운 한글 폰트 적용 시도 (없으면 기본 폰트) */
+            background-color: #f0f8ff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify_content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            touch-action: manipulation; /* 터치 확대 방지 */
+        }
+
+        /* 웹 폰트 로드 (구글 폰트) */
+        @import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
+
+        h1 {
+            font-family: 'Jua', sans-serif;
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 2.5rem;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .description {
+            font-family: 'Jua', sans-serif;
+            color: #555;
+            margin-bottom: 30px;
+            font-size: 1.2rem;
+            text-align: center;
+            background: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        }
+
+        .key-container {
+            display: flex;
+            gap: 10px;
+            padding: 20px;
+            background: #fff;
+            border-radius: 15px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+
+        .key {
+            width: 80px;
+            height: 250px;
+            border-radius: 0 0 10px 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            padding-bottom: 20px;
+            cursor: pointer;
+            transition: all 0.1s ease;
+            position: relative;
+            user-select: none;
+            box-shadow: 0 5px 5px rgba(0,0,0,0.2);
+            border: 1px solid rgba(0,0,0,0.1);
+        }
+
+        /* 건반 색상 (무지개색 + 끝음) */
+        .key[data-note="1"] { background: #ffadad; } /* 도 - 빨강 계열 */
+        .key[data-note="2"] { background: #ffd6a5; } /* 레 - 주황 계열 */
+        .key[data-note="3"] { background: #fdffb6; } /* 미 - 노랑 계열 */
+        .key[data-note="4"] { background: #caffbf; } /* 파 - 초록 계열 */
+        .key[data-note="5"] { background: #9bf6ff; } /* 솔 - 파랑 계열 */
+        .key[data-note="6"] { background: #a0c4ff; } /* 라 - 남색 계열 */
+        .key[data-note="7"] { background: #bdb2ff; } /* 시 - 보라 계열 */
+        .key[data-note="8"] { background: #ffc6ff; } /* 도 - 분홍 계열 */
+
+        /* 눌렸을 때 효과 */
+        .key:active, .key.active {
+            transform: scale(0.95) translateY(5px);
+            box-shadow: 0 2px 2px rgba(0,0,0,0.2);
+            filter: brightness(0.9);
+        }
+
+        .note-name {
+            font-family: 'Jua', sans-serif;
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #444;
+            pointer-events: none;
+        }
+
+        .key-number {
+            font-size: 1rem;
+            color: #666;
+            margin-bottom: 5px;
+            background: rgba(255,255,255,0.5);
+            padding: 2px 8px;
+            border-radius: 10px;
+            pointer-events: none;
+        }
+
+        /* 모바일 대응 */
+        @media (max-width: 768px) {
+            .key-container {
+                gap: 5px;
+                padding: 10px;
+            }
+            .key {
+                width: 11vw;
+                height: 40vh;
+            }
+            h1 { font-size: 1.8rem; }
+            .description { font-size: 0.9rem; }
+            .note-name { font-size: 1.2rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>🎵 즐거운 음악 교실</h1>
+    <div class="description">
+        키보드 숫자 <strong>1~8</strong>을 누르거나 화면의 건반을 클릭해보세요!
+    </div>
+
+    <div class="key-container">
+        <div class="key" data-note="1" onclick="playNote(1)">
+            <span class="key-number">1</span>
+            <span class="note-name">도</span>
+        </div>
+        <div class="key" data-note="2" onclick="playNote(2)">
+            <span class="key-number">2</span>
+            <span class="note-name">레</span>
+        </div>
+        <div class="key" data-note="3" onclick="playNote(3)">
+            <span class="key-number">3</span>
+            <span class="note-name">미</span>
+        </div>
+        <div class="key" data-note="4" onclick="playNote(4)">
+            <span class="key-number">4</span>
+            <span class="note-name">파</span>
+        </div>
+        <div class="key" data-note="5" onclick="playNote(5)">
+            <span class="key-number">5</span>
+            <span class="note-name">솔</span>
+        </div>
+        <div class="key" data-note="6" onclick="playNote(6)">
+            <span class="key-number">6</span>
+            <span class="note-name">라</span>
+        </div>
+        <div class="key" data-note="7" onclick="playNote(7)">
+            <span class="key-number">7</span>
+            <span class="note-name">시</span>
+        </div>
+        <div class="key" data-note="8" onclick="playNote(8)">
+            <span class="key-number">8</span>
+            <span class="note-name">도</span>
+        </div>
+    </div>
+
+    <script>
+        // Web Audio API 설정
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContext();
+
+        // 각 음계의 주파수 (Hz) - 4옥타브 기준
+        const frequencies = {
+            1: 261.63, // C4 (도)
+            2: 293.66, // D4 (레)
+            3: 329.63, // E4 (미)
+            4: 349.23, // F4 (파)
+            5: 392.00, // G4 (솔)
+            6: 440.00, // A4 (라)
+            7: 493.88, // B4 (시)
+            8: 523.25  // C5 (높은 도)
+        };
+
+        // 소리 재생 함수
+        function playTone(freq) {
+            // 브라우저 정책상 사용자 상호작용 전에는 AudioContext가 suspended 상태일 수 있음
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            // 파형 설정 (sine: 부드러운 소리, triangle: 약간 더 명확한 소리)
+            osc.type = 'triangle'; 
+            osc.frequency.value = freq;
+
+            // 오실레이터 -> 게인(볼륨) -> 출력 연결
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            // 소리 시작
+            osc.start();
+
+            // 소리가 뚝 끊기지 않게 부드럽게 감쇠 (Envelope)
+            // 현재 시간부터 0.3초 동안 볼륨을 0으로 줄임
+            gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.5);
+
+            // 0.5초 뒤에 오실레이터 완전히 정지
+            setTimeout(() => {
+                osc.stop();
+            }, 500);
+        }
+
+        // 키 입력 처리 및 시각 효과 함수
+        function playNote(num) {
+            const freq = frequencies[num];
+            if (freq) {
+                playTone(freq);
+                animateKey(num);
+            }
+        }
+
+        // 시각 효과 (눌림 표시)
+        function animateKey(num) {
+            const keyElement = document.querySelector(`.key[data-note="${num}"]`);
+            if (keyElement) {
+                keyElement.classList.add('active');
+                setTimeout(() => {
+                    keyElement.classList.remove('active');
+                }, 100);
+            }
+        }
+
+        // 키보드 이벤트 리스너
+        document.addEventListener('keydown', (event) => {
+            // 이미 눌려있는 상태면 반복 실행 방지 (선택 사항)
+            if (event.repeat) return;
+            
+            const key = event.key;
+            // 1~8 사이의 숫자 키인지 확인
+            if (key >= '1' && key <= '8') {
+                playNote(key);
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ezmaker 스마트 조명 제어</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-off: #2c3e50;
+            --bg-on: #f1c40f;
+            --bulb-off: #95a5a6;
+            --bulb-on: #f39c12;
+            --glow-color: rgba(241, 196, 15, 0.6);
+        }
+
+        body {
+            font-family: 'Pretendard', sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #ecf0f1;
+            transition: background-color 0.5s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /* 메인 컨테이너 */
+        .container {
+            width: 100%;
+            max-width: 800px;
+            background: white;
+            border-radius: 15px;
+            padding: 30px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+
+        h1 { margin-top: 0; color: #333; }
+        
+        /* 전구 시각화 영역 */
+        .bulb-container {
+            height: 250px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 30px 0;
+            position: relative;
+        }
+
+        /* SVG 전구 아이콘 스타일 */
+        .bulb-icon {
+            width: 120px;
+            height: 180px;
+            fill: var(--bulb-off);
+            transition: all 0.3s ease-out;
+            filter: drop-shadow(0 0 0 rgba(0,0,0,0));
+        }
+
+        /* 켜졌을 때 클래스 */
+        .bulb-icon.on {
+            fill: var(--bulb-on);
+            filter: drop-shadow(0 0 40px var(--bulb-on));
+            transform: scale(1.1);
+        }
+
+        /* 현재 값 표시 텍스트 */
+        .sensor-value {
+            font-size: 2em;
+            font-weight: bold;
+            color: #7f8c8d;
+            margin-bottom: 10px;
+        }
+        
+        .threshold-info {
+            font-size: 0.9em;
+            color: #95a5a6;
+            margin-bottom: 30px;
+        }
+
+        /* 컨트롤 버튼 */
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-bottom: 30px;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+        
+        .btn-connect { background: #3498db; color: white; }
+        .btn-connect:disabled { background: #bdc3c7; }
+        .btn-disconnect { background: #e74c3c; color: white; }
+        .btn-disconnect:disabled { background: #bdc3c7; }
+
+        /* 그래프 영역 (작게 표시) */
+        .chart-wrapper {
+            height: 150px;
+            margin-top: 20px;
+            border-top: 1px solid #eee;
+            padding-top: 20px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>💡 스마트 조명 시스템</h1>
+    
+    <div class="controls">
+        <button id="btnConnect" class="btn-connect">🔌 장치 연결</button>
+        <button id="btnDisconnect" class="btn-disconnect" disabled>❌ 연결 해제</button>
+    </div>
+
+    <div class="bulb-container">
+        <svg class="bulb-icon" id="bulb" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12,2C8.13,2 5,5.13 5,9c0,2.38 1.19,4.47 3,5.74V17c0,0.55 0.45,1 1,1h6c0.55,0 1,-0.45 1,-1v-2.26c1.81,-1.27 3,-3.36 3,-5.74c0,-3.87 -3.13,-7 -7,-7zM14,19h-4v1h4v-1zM14,21h-4v1h4v-1z"/>
+        </svg>
+    </div>
+
+    <div class="sensor-value" id="valueDisplay">OFF</div>
+    <div class="threshold-info">기준값: 500 (현재 값 >= 500: OFF, < 500: ON)</div>
+
+    <div class="chart-wrapper">
+        <canvas id="lightChart"></canvas>
+    </div>
+</div>
+
+<script>
+    // --- 설정값 ---
+    const THRESHOLD = 500; // 조명 켜짐/꺼짐 기준값
+    const BAUD_RATE = 115200;
+
+    // --- 변수 및 DOM ---
+    let port, reader, inputDone;
+    let isReading = false;
+    let chart;
+
+    const bulb = document.getElementById('bulb');
+    const valueDisplay = document.getElementById('valueDisplay');
+    const btnConnect = document.getElementById('btnConnect');
+    const btnDisconnect = document.getElementById('btnDisconnect');
+
+    // --- Chart.js 초기화 ---
+    const ctx = document.getElementById('lightChart').getContext('2d');
+    chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{
+                label: '빛 센서 값',
+                data: [],
+                borderColor: '#f1c40f',
+                backgroundColor: 'rgba(241, 196, 15, 0.2)',
+                borderWidth: 2,
+                fill: true,
+                tension: 0.4,
+                pointRadius: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            scales: {
+                y: { min: 0, max: 1024, display: false },
+                x: { display: false }
+            },
+            plugins: { legend: { display: false } }
+        }
+    });
+
+    // --- 유틸리티: 줄바꿈 처리 ---
+    class LineBreakTransformer {
+        constructor() { this.container = ''; }
+        transform(chunk, controller) {
+            this.container += chunk;
+            const lines = this.container.split('\n');
+            this.container = lines.pop();
+            lines.forEach(line => controller.enqueue(line));
+        }
+        flush(controller) { if (this.container) controller.enqueue(this.container); }
+    }
+
+    // --- 이벤트 리스너 ---
+    btnConnect.addEventListener('click', connectSerial);
+    btnDisconnect.addEventListener('click', disconnectSerial);
+
+    // --- 통신 연결 함수 ---
+    async function connectSerial() {
+        if (!navigator.serial) return alert('Web Serial을 지원하지 않는 브라우저입니다.');
+
+        try {
+            port = await navigator.serial.requestPort();
+            await port.open({ baudRate: BAUD_RATE });
+            
+            isReading = true;
+            btnConnect.disabled = true;
+            btnDisconnect.disabled = false;
+            
+            readLoop();
+        } catch (err) {
+            console.error(err);
+            alert('연결 실패: ' + err.message);
+        }
+    }
+
+    // --- 데이터 수신 루프 ---
+    async function readLoop() {
+        const textDecoder = new TextDecoderStream();
+        inputDone = port.readable.pipeTo(textDecoder.writable);
+        const inputStream = textDecoder.readable.pipeThrough(new TransformStream(new LineBreakTransformer()));
+        reader = inputStream.getReader();
+
+        try {
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                if (value) handleData(value);
+            }
+        } catch (error) {
+            console.error(error);
+        } finally {
+            reader.releaseLock();
+        }
+    }
+
+    // --- 연결 해제 ---
+    async function disconnectSerial() {
+        if (reader) {
+            await reader.cancel();
+            await inputDone.catch(() => {});
+            reader = null;
+        }
+        if (port) {
+            await port.close();
+            port = null;
+        }
+        isReading = false;
+        btnConnect.disabled = false;
+        btnDisconnect.disabled = true;
+        updateUI(0); // 초기화
+    }
+
+    // --- 데이터 처리 및 UI 업데이트 (핵심 로직) ---
+    function handleData(line) {
+        // 데이터 파싱 (숫자만 추출)
+        const valStr = line.trim().split(/[,\s]+/)[0]; // 첫 번째 값만 사용
+        const value = parseInt(valStr);
+
+        if (isNaN(value)) return;
+
+        updateUI(value);
+        updateChart(value);
+    }
+
+    function updateUI(value) {
+        // 텍스트 업데이트
+        valueDisplay.textContent = `${value}`;
+
+        // 조명 로직 (500 기준)
+        if (value <= THRESHOLD) {
+            // 조명 켜짐
+            bulb.classList.add('on');
+            valueDisplay.style.color = '#f39c12';
+            document.body.style.backgroundColor = '#fdfbf0'; // 배경 밝게
+        } else {
+            // 조명 꺼짐
+            bulb.classList.remove('on');
+            valueDisplay.style.color = '#7f8c8d';
+            document.body.style.backgroundColor = '#ecf0f1'; // 배경 어둡게(기본)
+        }
+    }
+
+    function updateChart(value) {
+        chart.data.labels.push('');
+        chart.data.datasets[0].data.push(value);
+
+        if (chart.data.labels.length > 50) {
+            chart.data.labels.shift();
+            chart.data.datasets[0].data.shift();
+        }
+        chart.update();
+    }
+</script>
+
+</body>
+</html>

@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>레이저 보안 시스템</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --safe-color: #2ecc71;
+            --danger-color: #e74c3c;
+            --bg-color: #000000;
+            --panel-bg: #1a1a1a;
+            --text-color: #ecf0f1;
+        }
+
+        body {
+            font-family: 'Courier New', Courier, monospace; /* 해킹/보안 느낌 폰트 */
+            margin: 0;
+            padding: 20px;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow: hidden;
+            transition: background-color 0.2s;
+        }
+
+        /* 경보 울릴 때 배경 애니메이션 */
+        @keyframes flash-red {
+            0% { background-color: #000; }
+            50% { background-color: #500000; }
+            100% { background-color: #000; }
+        }
+
+        .alarm-active {
+            animation: flash-red 0.5s infinite;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 700px;
+            background: var(--panel-bg);
+            border: 2px solid #333;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.1);
+            text-align: center;
+            position: relative;
+            z-index: 10;
+        }
+
+        h1 { margin: 0 0 20px 0; letter-spacing: 2px; text-transform: uppercase; }
+
+        /* 상태 표시 패널 */
+        .status-panel {
+            font-size: 3em;
+            font-weight: bold;
+            padding: 20px;
+            margin-bottom: 20px;
+            border: 3px solid #333;
+            background: #000;
+            color: #555;
+            text-shadow: 0 0 10px currentColor;
+        }
+
+        .status-safe { color: var(--safe-color); border-color: var(--safe-color); }
+        .status-danger { color: var(--danger-color); border-color: var(--danger-color); }
+
+        /* 컨트롤 영역 */
+        .controls {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            font-family: inherit;
+            font-weight: bold;
+            border: none;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+
+        .btn-connect { background: #3498db; color: white; }
+        .btn-arm { background: var(--safe-color); color: white; }
+        .btn-disarm { background: #f39c12; color: white; display: none; }
+        .btn-reset { background: var(--danger-color); color: white; display: none; }
+        
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* 슬라이더 영역 */
+        .slider-container {
+            margin: 20px 0;
+            padding: 15px;
+            border-top: 1px solid #333;
+        }
+        
+        input[type=range] { width: 100%; cursor: pointer; }
+
+        .info-text { font-size: 0.9em; color: #888; margin-top: 5px; }
+        .current-value { font-size: 1.2em; color: #fff; margin-bottom: 10px; }
+
+        /* 차트 컨테이너 */
+        .chart-wrapper { height: 120px; width: 100%; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Laser Security System</h1>
+
+    <div id="statusDisplay" class="status-panel">SYSTEM OFFLINE</div>
+
+    <div class="current-value">
+        SENSOR: <span id="sensorValue">0</span> 
+        <span style="font-size:0.7em; color:#aaa;">(Threshold: <span id="threshValue">800</span>)</span>
+    </div>
+
+    <div class="controls">
+        <button id="btnConnect" class="btn-connect">🔌 CONNECT DEVICE</button>
+        <button id="btnArm" class="btn-arm" disabled>🛡️ ARM SYSTEM (보안 시작)</button>
+        <button id="btnReset" class="btn-reset">🚨 STOP ALARM (경보 해제)</button>
+    </div>
+
+    <div class="slider-container">
+        <label for="thresholdRange">TRIGGER THRESHOLD (민감도 조절)</label>
+        <input type="range" id="thresholdRange" min="0" max="1023" value="800">
+        <div class="info-text">이 값보다 떨어지면 경보가 울립니다. (레이저 값보다 조금 낮게 설정하세요)</div>
+    </div>
+
+    <div class="chart-wrapper">
+        <canvas id="sensorChart"></canvas>
+    </div>
+</div>
+
+<script>
+    // --- 시스템 상태 변수 ---
+    let port, reader, inputDone;
+    let isReading = false;
+    let isArmed = false;     // 보안 모드 활성화 여부
+    let isAlarming = false;  // 현재 경보 울리는 중인지 여부
+    let threshold = 800;     // 경보 기준값 (레이저가 가려지면 이 값 밑으로 떨어짐)
+    
+    // 오디오 컨텍스트 (사이렌 소리용)
+    let audioCtx;
+    let oscillator;
+    let gainNode;
+
+    // --- DOM 요소 ---
+    const statusDisplay = document.getElementById('statusDisplay');
+    const sensorValSpan = document.getElementById('sensorValue');
+    const threshValSpan = document.getElementById('threshValue');
+    const btnConnect = document.getElementById('btnConnect');
+    const btnArm = document.getElementById('btnArm');
+    const btnReset = document.getElementById('btnReset');
+    const rangeInput = document.getElementById('thresholdRange');
+
+    // --- 차트 초기화 ---
+    const ctx = document.getElementById('sensorChart').getContext('2d');
+    const chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: Array(50).fill(''),
+            datasets: [{
+                label: 'Light Level',
+                data: Array(50).fill(0),
+                borderColor: '#2ecc71',
+                borderWidth: 1,
+                pointRadius: 0,
+                tension: 0.1
+            }, {
+                label: 'Threshold', // 기준선
+                data: Array(50).fill(800),
+                borderColor: '#e74c3c',
+                borderWidth: 1,
+                borderDash: [5, 5],
+                pointRadius: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            plugins: { legend: { display: false } },
+            scales: {
+                y: { min: 0, max: 1024, grid: { color: '#333' } },
+                x: { display: false }
+            }
+        }
+    });
+
+    // --- 이벤트 리스너 ---
+    btnConnect.addEventListener('click', connectSerial);
+    
+    btnArm.addEventListener('click', () => {
+        isArmed = !isArmed;
+        if (isArmed) {
+            btnArm.textContent = "🔒 DISARM (보안 해제)";
+            btnArm.style.backgroundColor = "#f39c12";
+            updateStatus("SECURE", "safe");
+        } else {
+            btnArm.textContent = "🛡️ ARM SYSTEM (보안 시작)";
+            btnArm.style.backgroundColor = "#2ecc71";
+            updateStatus("STANDBY", "normal");
+            stopAlarm(); // 해제 시 알람도 끔
+        }
+    });
+
+    btnReset.addEventListener('click', () => {
+        stopAlarm();
+        // 리셋 후 다시 보안 모드로 돌아갈지, 대기 모드로 갈지 결정 (여기선 대기로)
+        isArmed = false;
+        btnArm.textContent = "🛡️ ARM SYSTEM (보안 시작)";
+        btnArm.style.backgroundColor = "#2ecc71";
+        updateStatus("STANDBY", "normal");
+    });
+
+    rangeInput.addEventListener('input', (e) => {
+        threshold = parseInt(e.target.value);
+        threshValSpan.textContent = threshold;
+        // 차트 기준선 업데이트
+        chart.data.datasets[1].data.fill(threshold);
+        chart.update();
+    });
+
+    // --- 통신 및 로직 ---
+    async function connectSerial() {
+        if (!navigator.serial) return alert('Web Serial 미지원 브라우저입니다.');
+        try {
+            port = await navigator.serial.requestPort();
+            await port.open({ baudRate: 115200 });
+            isReading = true;
+            btnConnect.style.display = 'none';
+            btnArm.disabled = false;
+            updateStatus("STANDBY", "normal");
+            readLoop();
+        } catch (err) { alert('연결 실패: ' + err.message); }
+    }
+
+    // 줄바꿈 처리 클래스
+    class LineBreakTransformer {
+        constructor() { this.container = ''; }
+        transform(chunk, controller) {
+            this.container += chunk;
+            const lines = this.container.split('\n');
+            this.container = lines.pop();
+            lines.forEach(line => controller.enqueue(line));
+        }
+        flush(controller) { if (this.container) controller.enqueue(this.container); }
+    }
+
+    async function readLoop() {
+        const textDecoder = new TextDecoderStream();
+        inputDone = port.readable.pipeTo(textDecoder.writable);
+        const inputStream = textDecoder.readable.pipeThrough(new TransformStream(new LineBreakTransformer()));
+        reader = inputStream.getReader();
+
+        try {
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                if (value) handleData(value);
+            }
+        } catch (error) { console.error(error); } 
+    }
+
+    function handleData(line) {
+        const valStr = line.trim().split(/[,\s]+/)[0];
+        const value = parseInt(valStr);
+        if (isNaN(value)) return;
+
+        // 화면 갱신
+        sensorValSpan.textContent = value;
+        updateChart(value);
+
+        // --- 핵심 로직: 도난 감지 ---
+        if (isArmed && !isAlarming) {
+            if (value < threshold) {
+                triggerAlarm();
+            }
+        }
+    }
+
+    function triggerAlarm() {
+        isAlarming = true;
+        updateStatus("⚠️ INTRUDER ALERT ⚠️", "danger");
+        document.body.classList.add('alarm-active'); // 배경 빨간색 점멸
+        btnArm.style.display = 'none';
+        btnReset.style.display = 'inline-block';
+        playSiren(); // 소리 재생
+    }
+
+    function stopAlarm() {
+        isAlarming = false;
+        document.body.classList.remove('alarm-active');
+        btnReset.style.display = 'none';
+        btnArm.style.display = 'inline-block';
+        stopSiren(); // 소리 끔
+    }
+
+    function updateStatus(msg, type) {
+        statusDisplay.textContent = msg;
+        statusDisplay.className = 'status-panel'; // reset classes
+        if (type === 'safe') statusDisplay.classList.add('status-safe');
+        if (type === 'danger') statusDisplay.classList.add('status-danger');
+    }
+
+    function updateChart(value) {
+        chart.data.datasets[0].data.shift();
+        chart.data.datasets[0].data.push(value);
+        chart.update();
+    }
+
+    // --- 오디오 (사이렌) 구현 ---
+    function playSiren() {
+        if (!window.AudioContext && !window.webkitAudioContext) return;
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        oscillator = audioCtx.createOscillator();
+        gainNode = audioCtx.createGain();
+
+        oscillator.type = 'sawtooth'; // 찢어지는 듯한 경고음 파형
+        oscillator.frequency.value = 800; // 시작 주파수
+        
+        // 주파수 변조 (위옹 위옹 효과)
+        oscillator.frequency.setValueAtTime(800, audioCtx.currentTime);
+        oscillator.frequency.linearRampToValueAtTime(1200, audioCtx.currentTime + 0.5);
+        oscillator.frequency.linearRampToValueAtTime(800, audioCtx.currentTime + 1.0);
+        
+        // 반복 루프 설정 (setInterval로 주파수 계속 변경)
+        oscillator.sirenInterval = setInterval(() => {
+            if(audioCtx.state === 'running') {
+                const now = audioCtx.currentTime;
+                oscillator.frequency.setValueAtTime(800, now);
+                oscillator.frequency.linearRampToValueAtTime(1200, now + 0.5);
+                oscillator.frequency.linearRampToValueAtTime(800, now + 1.0);
+            }
+        }, 1000);
+
+        oscillator.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        oscillator.start();
+    }
+
+    function stopSiren() {
+        if (oscillator) {
+            clearInterval(oscillator.sirenInterval);
+            oscillator.stop();
+            oscillator.disconnect();
+            oscillator = null;
+        }
+        if (audioCtx) audioCtx.close();
+    }
+</script>
+
+</body>
+</html>
