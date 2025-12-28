@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>이지메이커 수집기 (안정화 버전)</title>
+    <style>
+        body { background: #000; color: #0f0; font-family: monospace; padding: 20px; }
+        #terminal { height: 400px; overflow-y: auto; border: 1px solid #333; padding: 10px; font-size: 20px; }
+        .control { margin-bottom: 20px; padding: 10px; background: #222; }
+        button { padding: 10px 20px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div class="control">
+        <button id="btn">🔌 장치 연결 (115200)</button>
+        <button onclick="location.reload()">🔄 새로고침 (안될 때 필살기)</button>
+    </div>
+    <div id="terminal"></div>
+
+    <script>
+        const btn = document.getElementById('btn');
+        const terminal = document.getElementById('terminal');
+
+        // [핵심] 글자가 깨지지 않게 하는 '무시 모드' 디코더
+        const decoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true });
+
+        btn.onclick = async () => {
+            try {
+                const port = await navigator.serial.requestPort();
+                await port.open({ baudRate: 115200 });
+                
+                btn.disabled = true;
+                btn.innerText = "✅ 연결됨";
+                
+                const reader = port.readable.getReader();
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+
+                    // 데이터를 텍스트로 바꾸되, 깨진 글자는 빈 칸 처리
+                    let text = decoder.decode(value);
+                    
+                    // 화면에 출력 (의미 있는 0, 1만 출력되도록 유도)
+                    terminal.innerText += text;
+                    terminal.scrollTop = terminal.scrollHeight;
+                }
+            } catch (e) {
+                alert("연결 실패! USB를 다시 꽂고 새로고침 하세요.");
+            }
+        };
+    </script>
+</body>
+</html>

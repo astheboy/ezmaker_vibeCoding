@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>스마트 멍멍 욕조 🐶🛁</title>
+    <style>
+        /* 기본 스타일 및 폰트 */
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Jua', sans-serif; /* 귀여운 폰트 */
+            overflow: hidden;
+            transition: background-color 0.8s ease; /* 부드러운 배경색 전환 */
+            background-color: #eee; /* 기본 배경 */
+        }
+
+        /* 중앙 컨텐츠 컨테이너 */
+        .container {
+            text-align: center;
+            z-index: 10; /* 비눗방울보다 위에 표시 */
+            position: relative;
+        }
+
+        /* 귀여운 강아지 이모지/그림 (아주 크게!) */
+        .dog-image {
+            font-size: 180px;
+            margin-bottom: 20px;
+            display: inline-block;
+            filter: drop-shadow(0 10px 20px rgba(0,0,0,0.2));
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        /* 메시지 텍스트 */
+        .message {
+            font-size: 3rem;
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(255,255,255,0.5);
+        }
+
+        /* 현재 온도 표시 */
+        .temperature-display {
+            font-size: 1.5rem;
+            color: #555;
+            background: rgba(255, 255, 255, 0.6);
+            padding: 10px 20px;
+            border-radius: 30px;
+            display: inline-block;
+        }
+
+        /* 제어 버튼 (연결하기) */
+        .controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 20;
+        }
+
+        button {
+            background-color: #fff;
+            border: 2px solid #333;
+            border-radius: 10px;
+            padding: 10px 20px;
+            font-size: 1rem;
+            cursor: pointer;
+            font-family: inherit;
+            box-shadow: 2px 2px 0 #333;
+            transition: active 0.1s;
+        }
+        button:active {
+            transform: translate(2px, 2px);
+            box-shadow: none;
+        }
+
+        /* --- 비눗방울 애니메이션 --- */
+        .bubble {
+            position: absolute;
+            bottom: -50px;
+            background-color: rgba(255, 255, 255, 0.6);
+            border-radius: 50%;
+            pointer-events: none; /* 클릭 방지 */
+            animation: rise 4s infinite ease-in;
+            z-index: 1; /* 강아지 뒤에 */
+        }
+
+        @keyframes rise {
+            0% {
+                bottom: -50px;
+                transform: translateX(0);
+                opacity: 0;
+            }
+            20% {
+                opacity: 1;
+            }
+            100% {
+                bottom: 110vh; /* 화면 위로 날아감 */
+                transform: translateX(calc(100px * var(--sway))); /* 좌우 흔들림 */
+                opacity: 0;
+            }
+        }
+
+        /* 상태별 떨림 애니메이션 (추울 때) */
+        @keyframes shiver {
+            0% { transform: translate(0, 0) rotate(0deg); }
+            25% { transform: translate(2px, 2px) rotate(-2deg); }
+            50% { transform: translate(0, 0) rotate(0deg); }
+            75% { transform: translate(-2px, 2px) rotate(2deg); }
+            100% { transform: translate(0, 0) rotate(0deg); }
+        }
+        .shivering {
+            animation: shiver 0.2s infinite;
+        }
+
+        /* 상태별 깜짝 애니메이션 (뜨거울 때) */
+        @keyframes jump {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1) translateY(-10px); }
+        }
+        .jumping {
+            animation: jump 0.5s infinite;
+        }
+        
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+</head>
+<body>
+
+    <div class="controls">
+        <button onclick="connectSerial()">🔌 Ezmaker 연결하기</button>
+        <button onclick="simulateTemp()" style="margin-left:5px;">🧪 테스트(랜덤온도)</button>
+    </div>
+
+    <div class="container">
+        <div id="dog" class="dog-image">🐶</div>
+        <div id="msg" class="message">목욕 준비 완료!</div>
+        <div class="temperature-display">현재 수온: <span id="temp-val">--</span>℃</div>
+    </div>
+
+    <div id="bubble-container"></div>
+
+    <script>
+        // 변수 설정
+        let port;
+        let reader;
+        let isHappy = false; // 행복 구간인지 체크
+        let bubbleInterval;
+
+        // UI 요소 가져오기
+        const dogEl = document.getElementById('dog');
+        const msgEl = document.getElementById('msg');
+        const tempValEl = document.getElementById('temp-val');
+        const bodyEl = document.body;
+        const bubbleContainer = document.getElementById('bubble-container');
+
+        // 상태별 설정 값
+        const STATE = {
+            COLD: { color: '#A0D4FF', emoji: '🥶', text: "멍멍! 너무 추워요!", anim: 'shivering' }, // 하늘색
+            HAPPY: { color: '#FFE66D', emoji: '🐶', text: "아~ 따뜻해! 기분 최고!", anim: '' },     // 노란색
+            HOT: { color: '#FF6B6B', emoji: '🥵', text: "깨갱! 앗 뜨거워!", anim: 'jumping' }       // 빨간색
+        };
+
+        // UI 업데이트 함수 (핵심 로직)
+        function updateUI(temp) {
+            tempValEl.innerText = temp;
+            let currentStatus;
+
+            // 1. 상태 판별
+            if (temp < 30) {
+                currentStatus = STATE.COLD;
+                isHappy = false;
+            } else if (temp >= 30 && temp <= 40) {
+                currentStatus = STATE.HAPPY;
+                isHappy = true;
+            } else { // 40도 초과
+                currentStatus = STATE.HOT;
+                isHappy = false;
+            }
+
+            // 2. 화면 적용
+            bodyEl.style.backgroundColor = currentStatus.color;
+            dogEl.innerText = currentStatus.emoji;
+            msgEl.innerText = currentStatus.text;
+            
+            // 애니메이션 클래스 초기화 및 재설정
+            dogEl.className = 'dog-image'; 
+            if(currentStatus.anim) {
+                dogEl.classList.add(currentStatus.anim);
+            }
+
+            // 3. 비눗방울 제어 (행복할 때만)
+            if (isHappy) {
+                startBubbles();
+            } else {
+                stopBubbles();
+            }
+        }
+
+        // --- Web Serial API 연결 로직 (Ezmaker) ---
+        async function connectSerial() {
+            try {
+                // 포트 요청
+                port = await navigator.serial.requestPort();
+                // 115200 속도로 연결
+                await port.open({ baudRate: 115200 });
+
+                const textDecoder = new TextDecoderStream();
+                const readableStreamClosed = port.readable.pipeTo(textDecoder.writable);
+                reader = textDecoder.readable.getReader();
+
+                // 데이터 읽기 루프
+                readLoop();
+            } catch (err) {
+                console.error("연결 오류:", err);
+                alert("연결에 실패했습니다. 코드가 업로드된 Ezmaker가 연결되어 있나요?");
+            }
+        }
+
+        async function readLoop() {
+            let buffer = "";
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                if (value) {
+                    buffer += value;
+                    // 줄바꿈 문자로 데이터 구분 (Ezmaker printLn 사용 가정)
+                    let lines = buffer.split('\n');
+                    buffer = lines.pop(); // 덜 들어온 데이터는 버퍼에 남김
+
+                    for (const line of lines) {
+                        const temp = parseFloat(line.trim());
+                        if (!isNaN(temp)) {
+                            updateUI(temp);
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- 비눗방울 효과 로직 (재미 요소) ---
+        function createBubble() {
+            if(!isHappy) return;
+
+            const bubble = document.createElement('div');
+            bubble.classList.add('bubble');
+            
+            // 랜덤 크기 및 위치
+            const size = Math.random() * 40 + 20 + 'px';
+            bubble.style.width = size;
+            bubble.style.height = size;
+            bubble.style.left = Math.random() * 100 + 'vw';
+            
+            // 흔들림 변수 (CSS에서 사용)
+            bubble.style.setProperty('--sway', Math.random() * 2 - 1); // -1 ~ 1
+
+            bubbleContainer.appendChild(bubble);
+
+            // 4초 후 제거 (메모리 관리)
+            setTimeout(() => {
+                bubble.remove();
+            }, 4000);
+        }
+
+        function startBubbles() {
+            if (!bubbleInterval) {
+                bubbleInterval = setInterval(createBubble, 300); // 0.3초마다 생성
+            }
+        }
+
+        function stopBubbles() {
+            if (bubbleInterval) {
+                clearInterval(bubbleInterval);
+                bubbleInterval = null;
+                // 기존 비눗방울 서서히 제거 (선택사항)
+                bubbleContainer.innerHTML = ''; 
+            }
+        }
+
+        // --- 테스트용 함수 (센서 없을 때 확인용) ---
+        function simulateTemp() {
+            const randomTemp = (Math.random() * 30 + 15).toFixed(1); // 15~45도 랜덤
+            updateUI(randomTemp);
+        }
+    </script>
+</body>
+</html>

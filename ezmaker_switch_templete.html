@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>이지메이커 코딩 교실</title>
+    <style>
+        /* 1. 학생들은 여기 CSS만 바꿔서 꾸미기를 합니다. */
+        #display { font-size: 100px; text-align: center; margin-top: 50px; }
+        .on { background-color: skyblue; color: white; }
+        .off { background-color: white; color: black; }
+    </style>
+</head>
+<body id="main">
+    <button id="connect">1. 장치 연결하기</button>
+    <div id="display">대기 중...</div>
+
+    <script>
+        // 2. 이 부분은 통신 엔진입니다. (건드리지 않기)
+        const connectBtn = document.getElementById('connect');
+        connectBtn.onclick = async () => {
+            const port = await navigator.serial.requestPort();
+            await port.open({ baudRate: 115200 });
+            const reader = port.readable.getReader();
+            while (true) {
+                const { value, done } = await reader.read();
+                const text = new TextDecoder().decode(value);
+                processMyCode(text); // 3. 이 함수로 데이터를 전달합니다.
+            }
+        };
+
+        // 3. 학생들은 바이브 코딩으로 '이 함수 안의 내용'만 바꿉니다.
+        function processMyCode(data) {
+            const display = document.getElementById('display');
+            const body = document.getElementById('main');
+            
+            if (data.includes('1')) {
+                display.innerText = "눌러짐! 🔵";
+                body.className = "on";
+            } else if (data.includes('0')) {
+                display.innerText = "안 눌러짐 🔴";
+                body.className = "off";
+            }
+        }
+    </script>
+</body>
+</html>
